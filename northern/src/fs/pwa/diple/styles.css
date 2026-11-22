@@ -1,0 +1,320 @@
+/* Diple PWA - dark, and split down the middle. */
+
+:root {
+  --bg: #0b0c10;
+  --side: #12141b;
+  --sharp: #0d0f14;
+  --line: #222632;
+  --text: #c9cdd8;
+  --dim: #6b7283;
+  --accent: #f0a840;
+  --cool: #6fb7c9;
+  --panel: #171a22;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* ------------------------------------------------------------------ */
+/* The instrument                                                      */
+/* ------------------------------------------------------------------ */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px;
+  background: var(--line);
+  /* No scrolling, zooming, picking or calling up a menu: fingers play. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.side {
+  position: relative;
+  overflow: hidden;
+  background: var(--side);
+  touch-action: none;
+}
+
+/* Left: the rows, each a half tone. The safe areas keep them off the notch. */
+.pitch {
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.row {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--dim);
+  transition: background-color 80ms linear;
+}
+
+.row:first-child { border-top: 0; }
+.row.sharp { background: var(--sharp); }
+.row.root { color: var(--text); font-weight: 600; }
+.row.root span::after { content: " \2022"; color: var(--accent); }
+
+.row.on {
+  background: rgba(240, 168, 64, 0.32);
+  color: #fff;
+  transition: none;
+}
+
+/* Where a finger is on the pitch side: it may be between the middle and the edge of a row. */
+.finger {
+  position: absolute;
+  right: 18px;
+  width: 34px;
+  height: 34px;
+  margin-top: -17px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(240, 168, 64, 0.9), rgba(240, 168, 64, 0) 70%);
+  pointer-events: none;
+}
+
+/* Right: the strum. */
+.strum {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
+  background: radial-gradient(ellipse at center, #171b26 0%, var(--side) 70%);
+}
+
+.hint {
+  margin: 0;
+  color: #2b303d;
+  font-size: 28px;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.ripple {
+  position: absolute;
+  width: 140px;
+  height: 140px;
+  margin: -70px 0 0 -70px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  color: var(--accent);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+  animation: ripple 900ms ease-out forwards;
+}
+
+@keyframes ripple {
+  from { transform: scale(0.35); opacity: 1; }
+  to { transform: scale(1.25); opacity: 0; }
+}
+
+/* The way to the overlay: on the line between the sides, out of the way of both. */
+.gear {
+  position: fixed;
+  top: calc(env(safe-area-inset-top) + 8px);
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--dim);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.gear:active { color: var(--accent); }
+
+/* The tap that lets the page make a sound. */
+.start {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 16px;
+  border: 0;
+  background: rgba(11, 12, 16, 0.94);
+  color: var(--text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.start[hidden] { display: none; }
+.start .name { font-size: 44px; font-weight: 300; letter-spacing: 0.2em; color: var(--accent); }
+.start .how { color: var(--dim); }
+.start .go {
+  padding: 10px 26px;
+  border: 1px solid var(--accent);
+  border-radius: 24px;
+  color: var(--accent);
+}
+
+/* ------------------------------------------------------------------ */
+/* The overlay                                                         */
+/* ------------------------------------------------------------------ */
+
+dialog {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--text);
+}
+
+dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
+
+dialog h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+
+/* The memory slots: four by two. Lit when it holds a recording, ringed when it is the one playing. */
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.slot {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--dim);
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.slot b { font-size: 16px; font-weight: 600; }
+.slot span { font-size: 12px; }
+.slot.filled { color: var(--text); }
+.slot.filled span { color: var(--accent); }
+.slot.current { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
+.wave {
+  display: block;
+  width: 100%;
+  height: 90px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+
+.meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.meter span {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: #e0533d;
+}
+
+.report { min-height: 1.4em; margin: 8px 0 12px; color: var(--dim); font-size: 14px; }
+
+label { display: block; margin: 14px 0 4px; color: var(--dim); font-size: 14px; }
+
+/* 16px: iPhone zooms into anything smaller when it is touched. */
+select, button {
+  font: inherit;
+  font-size: 16px;
+}
+
+select {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+/* Record, Upload, Play, Clear: two by two, wide enough for each label at phone width. */
+.buttons {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.buttons.single { grid-template-columns: minmax(0, 1fr); margin-top: 18px; }
+
+.buttons button {
+  min-width: 0;
+  padding: 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.buttons button.primary { border-color: var(--accent); color: var(--accent); }
+
+.record { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.record .dot { width: 10px; height: 10px; border-radius: 50%; background: #e0533d; }
+.record.on { border-color: #e0533d; color: #fff; }
+.record.on .dot { border-radius: 2px; animation: blink 1s steps(2) infinite; }
+
+@keyframes blink { 50% { opacity: 0.3; } }
+
+/* Opened by Upload: out of sight, but not display:none, which some iPhones refuse to open. */
+.picker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.version { margin-top: 14px; color: #3c4252; font-size: 12px; text-align: center; }

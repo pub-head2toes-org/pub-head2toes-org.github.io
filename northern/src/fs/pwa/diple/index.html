@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#0b0c10">
+  <meta name="color-scheme" content="dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="description" content="Diple: an instrument out of any sound you record or upload - hold notes on the left, strum on the right.">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css?v=3">
+  <title>Diple</title>
+</head>
+<body>
+
+<!-- The instrument: the screen split down the middle. -->
+<main class="stage" id="stage">
+  <!-- Left: a row per half tone, the highest at the top. Each finger holds the note of its row. -->
+  <section class="side pitch" id="pitch" aria-label="Pitch: hold a row for its note, with as many fingers as notes">
+    <div class="rows" id="rows"></div>
+  </section>
+  <!-- Right: every finger that lands plays the held notes, in a channel of its own. -->
+  <section class="side strum" id="strum" aria-label="Strum: touch to play the held notes">
+    <p class="hint" aria-hidden="true">strum</p>
+  </section>
+</main>
+
+<!-- The way to the sample and the settings. -->
+<button type="button" class="gear" id="gear" aria-label="Sample and settings" title="Sample and settings">
+  <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor"
+       stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+  </svg>
+</button>
+
+<!-- A browser lets a page make sound only after a tap: this is the tap. -->
+<button type="button" class="start" id="start">
+  <span class="name">Diple</span>
+  <span class="how">Hold notes on the left, strum on the right.<br>The gear records a sound of your own.</span>
+  <span class="go">Tap to play</span>
+</button>
+
+<!-- The overlay: the sample, and how the instrument plays it. -->
+<dialog id="dlg_settings" aria-labelledby="settings_title">
+  <form method="dialog">
+    <h2 id="settings_title">Sample</h2>
+
+    <!-- Eight memory slots: a recording goes into the one selected, and it is what plays. -->
+    <div class="slots" id="slots" role="group" aria-label="Memory slots"></div>
+
+    <canvas class="wave" id="wave" aria-label="The sample's waveform"></canvas>
+    <div class="meter" aria-hidden="true"><span id="meter"></span></div>
+    <p class="report" id="report" role="status"></p>
+
+    <div class="buttons">
+      <button type="button" class="record" id="record" aria-pressed="false">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="record_label">Record</span>
+      </button>
+      <button type="button" id="upload" title="A sound file from this device, into this slot">Upload</button>
+      <button type="button" id="preview">Play</button>
+      <button type="button" id="reset" title="Empty this slot: back to the built-in plucked string">Clear</button>
+    </div>
+    <!-- The file picker Upload opens. The extensions help iPhone's Files offer what it can decode. -->
+    <input type="file" class="picker" id="file" accept="audio/*,.wav,.mp3,.m4a,.aac,.caf,.aif,.aiff,.flac,.ogg,.opus,.webm"
+           tabindex="-1" aria-hidden="true">
+
+    <label for="root">The sample sounds</label>
+    <select id="root"></select>
+
+    <label for="octaves">Range</label>
+    <select id="octaves">
+      <option value="1">One octave, from the sample's note up</option>
+      <option value="2">Two octaves, one either side of it</option>
+    </select>
+
+    <label for="release">When a finger lifts</label>
+    <select id="release">
+      <option value="ring">Let the note ring out</option>
+      <option value="stop">Stop the note</option>
+    </select>
+
+    <div class="buttons single">
+      <button type="submit" class="primary" id="close">Close</button>
+    </div>
+    <!-- The version of the app: the one its service worker's cache is named after. -->
+    <footer class="version">Diple <span id="version"></span></footer>
+  </form>
+</dialog>
+
+<!-- Every script and the stylesheet carry ?v=<the version in version.js>: a
+     cache between here and the browser (Cloudflare keeps .js for 4 hours) can
+     then never hand this page the files of another version. Bump them all with it. -->
+<script src="./version.js?v=3"></script>
+<script src="./model.js?v=3"></script>
+<script src="./instrument.js?v=3"></script>
+<script src="./store.js?v=3"></script>
+<script src="./diple.js?v=3"></script>
+</body>
+</html>

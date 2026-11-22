@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#005E7A">
+  <title>Insta - Northern</title>
+  <style>
+    :root { color-scheme: light dark; --ink: #1d2a30; --paper: #ffffff; --accent: #005e7a; --muted: #5b6b72; }
+    @media (prefers-color-scheme: dark) { :root { --ink: #e4ecef; --paper: #12191c; --accent: #5fb6cf; --muted: #9aaab0; } }
+    body { margin: 0; padding: 24px 16px; font: 16px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--paper); }
+    h1 { font-size: 1.2rem; margin: 0 0 12px; }
+    p { margin: 0 0 12px; }
+    .muted { color: var(--muted); font-size: 0.9rem; }
+    code { word-break: break-all; }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { font: inherit; padding: 8px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--paper); color: var(--accent); }
+    button.yes { background: var(--accent); color: var(--paper); }
+  </style>
+</head>
+<body>
+<!--
+  Insta's way in to Northern. Insta runs on a host of its own, where the browser
+  will not let it read Northern's answers (no CORS), nor read Northern's session
+  cookie - so it loads this page, from Northern, and asks it.
+
+  How Insta loads it depends on where Insta is:
+    - on a host of this same site (ns.eastblue.stream): in a hidden iframe. Same
+      site, the iframe has Northern's cookie and the keys kept here, as if opened
+      on its own. Insta shows it only when the user is needed: to sign in, or to
+      say yes to a site not of this one.
+    - anywhere else: in a window of its own. An iframe there would be third-party,
+      with neither the cookie nor the kept keys.
+
+  Here, on Northern, all is first-party: Insta asks by postMessage, this page
+  fetches /insta/ and answers the same way.
+
+    Insta  -> bridge  {type:'insta-fetch', id, method:'GET'|'POST', path:'/insta/...', body}
+    bridge -> Insta   {type:'insta-ready'}                    signed in when #post asked for it
+                      {type:'insta-show'}                     the user is needed here: show this page
+                      {type:'insta-reply', id, status, text}  Northern's answer
+                      {type:'insta-reply', id, signIn:true}   no session: this page signs in, then is ready again
+                      {type:'insta-reply', id, error}
+    Insta  -> bridge  {type:'insta-done'}                     a window closes; Insta removes an iframe
+
+  Only paths under /insta/, and only for a host of this site, or a site the user
+  said yes to here once: with the session cookie, a search also lists the user's
+  own private rows.
+
+  Not a file of Northern's: a row in its store, at /insta-app/bridge.html, served
+  as HTML for its extension - see README.md here for putting it there. So every
+  path in it is absolute: Northern's sign-in scripts are at /fs/get/reg/.
+-->
+<h1>Insta on Northern</h1>
+<p id="say">Connecting...</p>
+<div id="ask" hidden>
+  <p><code id="ask_origin"></code> wants to post and load Insta pictures on Northern as you.</p>
+  <div class="buttons">
+    <button type="button" class="yes" id="allow">Allow</button>
+    <button type="button" id="deny">Don't allow</button>
+  </div>
+</div>
+<p class="muted">Insta goes on by itself once this is done.</p>
+
+<script src="/fs/get/reg/sjcl.js"></script>
+<script src="/fs/get/reg/cookies.js"></script>
+<script src="/fs/get/reg/oo.js"></script>
+<script src="/fs/get/reg/idcard.js"></script>
+<script src="/fs/get/reg/keystore.js"></script>
+<script src="/fs/get/reg/session.js"></script>
+<script>
+(function () {
+    'use strict';
+
+    const $ = id => document.getElementById(id);
+    const REG = '/fs/get/reg/Reg.html';
+    // The sites the user allowed, here: Northern's own storage, so once is enough.
+    const TRUSTED = 'insta-origins';
+    // Where Insta keeps its pictures, and what may follow it: a post, or a search.
+    const PATH = /^\/insta\/[A-Za-z0-9?=&%._-]*$/;
+    const METHODS = ['GET', 'POST'];
+
+    // Insta: the window that opened this one, or the page this one is in.
+    const host = window.opener || (window.parent !== window ? window.parent : null);
+    const popup = !!window.opener;
+    const say = text => { $('say').textContent = text; };
+
+    if (!host) {
+        say('Open Insta, and post or load a picture from there.');
+        return;
+    }
+
+    // Insta closed, or went elsewhere: nothing more to do in a window of its own.
+    if (popup) setInterval(function () { if (host.closed) window.close(); }, 1000);
+
+    // This site - eastblue.stream for pub.eastblue.stream - whose hosts need no yes.
+    const SITE = window.location.hostname.split('.').slice(-2).join('.');
+
+    function sameSite(origin) {
+        let url = null;
+        try {
+            url = new URL(origin);
+        } catch (e) {
+            return false;
+        }
+        return url.protocol === 'https:' && (url.hostname === SITE || url.hostname.endsWith('.' + SITE));
+    }
+
+    /** The user is needed here: Insta shows the iframe. Says nothing else, so any site may hear it. */
+    function show() {
+        host.postMessage({ type: 'insta-show' }, '*');
+    }
+
+    function trusted() {
+        try {
+            return JSON.parse(window.localStorage.getItem(TRUSTED) || '[]');
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function trust(origin) {
+        const all = trusted();
+        if (all.indexOf(origin) === -1) all.push(origin);
+        try {
+            window.localStorage.setItem(TRUSTED, JSON.stringify(all));
+        } catch (e) {
+            // Not kept: asked again next time.
+        }
+    }
+
+    // Asked about once a window: the answer for each site, or the question still open.
+    const answers = {};
+
+    /** Resolves true when `origin` may use Northern through here: asked the first time. */
+    function allowed(origin) {
+        if (sameSite(origin) || trusted().indexOf(origin) !== -1) return Promise.resolve(true);
+        if (answers[origin]) return answers[origin];
+        answers[origin] = new Promise(function (resolve) {
+            show();
+            $('ask_origin').textContent = origin;
+            $('ask').hidden = false;
+            say('Only once for this site.');
+            $('allow').onclick = function () {
+                trust(origin);
+                $('ask').hidden = true;
+                say('Working...');
+                resolve(true);
+            };
+            $('deny').onclick = function () {
+                $('ask').hidden = true;
+                say('Not allowed.');
+                resolve(false);
+            };
+        });
+        return answers[origin];
+    }
+
+    /** Off to Reg.html, and back here after: Insta waits for this window to be ready again. */
+    function signIn() {
+        say('Sign in to Northern to post.');
+        show();
+        window.location.replace(REG + '#' + window.location.pathname + '#post');
+    }
+
+    function reply(origin, message) {
+        host.postMessage(Object.assign({ type: 'insta-reply' }, message), origin);
+    }
+
+    function fetchFor(origin, ask) {
+        if (METHODS.indexOf(ask.method) === -1 || !PATH.test(String(ask.path)) || /\.\./.test(ask.path)) {
+            reply(origin, { id: ask.id, error: 'Insta may only read and post its own pictures.' });
+            return;
+        }
+        const options = { method: ask.method, credentials: 'same-origin', redirect: 'manual' };
+        if (ask.method === 'POST') {
+            options.headers = { 'Content-Type': 'text/plain' };
+            options.body = String(ask.body || '');
+        }
+        say(ask.method === 'POST' ? 'Posting...' : 'Loading...');
+        fetch(ask.path, options).then(function (response) {
+            // With no session, Northern answers a write with a redirect to Reg.html.
+            if (response.type === 'opaqueredirect') {
+                if (ask.method === 'POST') {
+                    reply(origin, { id: ask.id, signIn: true });
+                    signIn();
+                } else {
+                    reply(origin, { id: ask.id, error: 'Northern sent Insta elsewhere.' });
+                }
+                return;
+            }
+            return response.text().then(function (text) {
+                reply(origin, { id: ask.id, status: response.status, text: text });
+                say('Done.');
+            });
+        }).catch(function () {
+            reply(origin, { id: ask.id, error: 'Northern cannot be reached.' });
+        });
+    }
+
+    window.addEventListener('message', function (event) {
+        // Insta only: the window that opened this one, or the page this one is in.
+        if (event.source !== host) return;
+        const ask = event.data || {};
+        if (ask.type === 'insta-done') {
+            if (popup) window.close();
+            return;
+        }
+        if (ask.type !== 'insta-fetch') return;
+        const origin = event.origin;
+        allowed(origin).then(function (yes) {
+            if (yes) {
+                fetchFor(origin, ask);
+            } else {
+                reply(origin, { id: ask.id, error: 'Not allowed on Northern.' });
+            }
+        });
+    });
+
+    /** Signed in, for a post; a renewed cookie when the key is kept here; else Reg.html. */
+    function ready() {
+        if (window.location.hash !== '#post' || session.signedIn()) return Promise.resolve(true);
+        return session.renew().then(value => !!value && session.signedIn());
+    }
+
+    ready().then(function (signed) {
+        if (!signed) {
+            signIn();
+            return;
+        }
+        say('Working...');
+        // Says nothing but that this page is here: any site may hear it.
+        host.postMessage({ type: 'insta-ready' }, '*');
+    });
+})();
+</script>
+</body>
+</html>
