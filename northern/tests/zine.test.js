@@ -51,7 +51,7 @@ function fakeElement(id) {
  * zine.js on a page: the DOM, the Northern session, the channel and the clock
  * it needs, each a fake that remembers what was done with it.
  */
-function loadZine({ search = '', signedIn = true, name = 'Ana', pub = 'PUB-ANA' } = {}) {
+function loadZine({ search = '', signedIn = true, name = 'Ana', pub = 'PUB-ANA', rows = {} } = {}) {
     const elements = {};
     const element = id => elements[id] || (elements[id] = fakeElement(id));
     const body = fakeElement('body');
@@ -91,15 +91,19 @@ function loadZine({ search = '', signedIn = true, name = 'Ana', pub = 'PUB-ANA' 
         setTimeout: strict((fn, ms) => timers.push({ fn, ms })),
         setInterval: strict(() => 0),
         requestAnimationFrame: strict(() => 0),
+        // The Northern DB holds `rows` (path -> text); nothing else is there.
         fetch: strict(async (url, options = {}) => {
             fetches.push([url, options]);
             if (options.method === 'PUT') sent.push(JSON.parse(options.body));
+            const row = rows[String(url).split('?')[0]];
+            if (row !== undefined) return { ok: true, status: 200, text: async () => row, json: async () => JSON.parse(row) };
             return { ok: false, status: 404 };
         }),
         addEventListener() {},
     };
     context.window = context;
     vm.createContext(context);
+    vm.runInContext(read('store.js'), context);
     vm.runInContext(read('zine.js'), context);
     // Date.now is the sandbox's own: pin it, so the lot's ranking is the test's to set.
     vm.runInContext(`Date.now = () => ${page.now}`, context);
@@ -406,6 +410,70 @@ describe('Zine issue "current"', () => {
     });
 });
 
+/** Every fetch done so far, and whatever it set going. */
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+describe('Zine issue from Northern (UPDATE_1)', () => {
+    const FLOOR = 'Rmxvb3I=';
+    const FRAME = 'RnJhbWU=';
+    const rows = {
+        '/zine/spring/map.json': JSON.stringify({ image: 'floor.png', saved: 42 }),
+        '/zine/spring/objects.json': JSON.stringify({ objects: [
+            { id: 'a', src: 'frame.png', x: 900, y: 3500, type: 'obstacle', footprint: { w: 220, h: 170 } },
+            { id: 'b', src: 'frame.png', x: 1350, y: 3500, type: 'cover' },
+            { id: 'c', src: 'gone.png', x: 1800, y: 3500 },
+        ] }),
+        '/zine/spring/img/floor.png': FLOOR,
+        '/zine/spring/img/frame.png': FRAME,
+    };
+
+    async function walkIn(search, dbRows) {
+        const zine = loadZine({ search, rows: dbRows });
+        zine.initLobby();
+        zine.element('enter_btn').listeners.click();
+        zine.sources[0].onopen();
+        await runTimers(zine);
+        await settle();
+        return zine;
+    }
+
+    it('lays out the floor and objects saved in Northern, images from their base64', async () => {
+        const zine = await walkIn('?issue=spring', rows);
+
+        assert.strictEqual(zine.state.mapImg.src, `data:image/png;base64,${FLOOR}`);
+        assert.deepStrictEqual(plain(zine.state.objects.map(o => o.id)), ['a', 'b', 'c']);
+        const [a, b, c] = zine.state.objects;
+        assert.strictEqual(a.img.src, `data:image/png;base64,${FRAME}`);
+        assert.strictEqual(a.img, b.img, 'one image, read once');
+        assert.ok(a.obstacle && b.cover);
+        assert.strictEqual(c.img.src, undefined, 'an image not uploaded is not drawn');
+        assert.ok(!zine.fetches.some(([url]) => url.startsWith('./maps/') || url.includes('/objects/spring')), 'not the files');
+    });
+
+    it('reads the images and objects of the last save, past every cache', async () => {
+        const zine = await walkIn('?issue=spring', rows);
+        const urls = zine.fetches.map(([url]) => url);
+
+        assert.ok(urls.includes('/zine/spring/img/floor.png?v=42'));
+        assert.ok(urls.includes('/zine/spring/img/frame.png?v=42'));
+        assert.ok(urls.includes('/zine/spring/objects.json?v=42'));
+        assert.strictEqual(urls.filter(u => u.startsWith('/zine/spring/img/frame.png')).length, 1);
+    });
+
+    it('walks the bundled files of an issue Northern does not have', async () => {
+        const zine = await walkIn('?issue=current', {});
+
+        assert.ok(zine.fetches.some(([url]) => url.startsWith('/zine/current/map.json?v=')));
+        assert.strictEqual(base(zine.state.mapImg.src), 'current.png');
+    });
+
+    it('takes a map.json naming no image for no issue at all', async () => {
+        const zine = await walkIn('?issue=current', { '/zine/current/map.json': '{"unavailable":"/zine/current/map.json"}' });
+
+        assert.strictEqual(base(zine.state.mapImg.src), 'current.png');
+    });
+});
+
 describe('Zine versions', () => {
     it('tags every script and the stylesheet with the service worker\'s version', () => {
         const version = /CACHE_NAME = 'zine-v(\d+)'/.exec(read('sw.js'))[1];
@@ -413,6 +481,24 @@ describe('Zine versions', () => {
 
         assert.ok(tags.length >= 7);
         assert.deepStrictEqual(tags, tags.map(() => version));
+    });
+
+    it('tags admin.html\'s scripts and stylesheets the same, and caches them all', () => {
+        const version = /CACHE_NAME = 'zine-v(\d+)'/.exec(read('sw.js'))[1];
+        const tags = [...read('admin.html').matchAll(/(?:src|href)="[./\w-]+\.(?:js|css)(\?v=(\d+))?"/g)].map(m => m[2]);
+        const sw = read('sw.js');
+
+        assert.ok(tags.length >= 9);
+        assert.deepStrictEqual(tags, tags.map(() => version));
+        for (const file of ['admin.html', 'admin.js', 'admin.css', 'store.js']) assert.ok(sw.includes(`'./${file}'`), file);
+    });
+
+    it('loads store.js before the scripts that use it', () => {
+        for (const [page, script] of [['index.html', 'zine.js'], ['admin.html', 'admin.js']]) {
+            const html = read(page);
+            assert.ok(html.indexOf('store.js') > 0 && html.indexOf('store.js') < html.indexOf(script), page);
+            assert.ok(html.indexOf('reg/session.js') < html.indexOf(script), page);
+        }
     });
 
     it('loads the Northern session before zine.js, and no bots', () => {

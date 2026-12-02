@@ -41,6 +41,8 @@ function readSettings(params) {
   return { issue, sseLink: params.sse_link || DEFAULT_SSE_LINK };
 }
 
+// An issue set up in admin is in the Northern DB (store.js); one that is not
+// there is read from the files beside this page, as `current` is.
 function mapSrc(issue) { return `./maps/${issue}.png`; }
 function objectsSrc(issue) { return `./objects/${issue}.json`; }
 
@@ -187,8 +189,7 @@ function enterGame() {
   setupCanvas();
   setupZoomControls();
   setupChat();
-  loadMap();
-  loadObjects();
+  loadIssue();
 
   requestAnimationFrame(tick);
 }
@@ -230,8 +231,39 @@ function onCanvasPointerDown(e) {
   me.walking = true;
 }
 
-function loadMap() {
-  const src = mapSrc(state.issue);
+/** The issue from the Northern DB when it is saved there, from the files
+ *  otherwise. Its images carry the time it was saved, so no cache on the way
+ *  can hand over the ones of an earlier save. */
+function loadIssue() {
+  const fromFiles = () => {
+    loadMap(mapSrc(state.issue));
+    return loadObjects();
+  };
+  return ZineStore.readJson(ZineStore.mapPath(state.issue))
+    .then((data) => ZineStore.parseMap(data), () => null)
+    .then((map) => {
+      if (!map) return fromFiles();
+      ZineStore.readImage(state.issue, map.image, map.saved).then((url) => {
+        if (url) loadMap(url);
+        else state.loadError = `Issue "${state.issue}" has no floor yet`;
+      }, () => { state.loadError = `Issue "${state.issue}" not loaded`; });
+      return loadDbObjects(map);
+    });
+}
+
+function loadDbObjects(map) {
+  const issue = state.issue;
+  const load = (name) => {
+    const img = new Image();
+    ZineStore.readImage(issue, name, map.saved).then((url) => { if (url) img.src = url; }, () => {});
+    return img;
+  };
+  return ZineStore.readJson(ZineStore.objectsPath(issue), map.saved)
+    .then((data) => { if (data) state.objects = parseObjects(data, window.location.href, load); })
+    .catch((err) => console.warn('Zine: map objects not loaded', issue, err));
+}
+
+function loadMap(src) {
   state.mapImg.onload = () => {
     state.mapW = state.mapImg.naturalWidth;
     state.mapH = state.mapImg.naturalHeight;
@@ -269,9 +301,11 @@ function spawn() {
  *  `footprint` (`{ w, h }`, standing on the same x/y) is the ground it takes up.
  *  `"type": "cover"` puts it over every player wherever they stand - a sign
  *  on a roof, say.
+ *  `load`, when given, makes the Image for an entry's `src` (an issue from the
+ *  Northern DB names its images rather than links to them).
  *  An object's Z-index is its Y: the list comes back sorted so the ones
  *  higher up the map are drawn first (lowest) and the ones lower down over them. */
-function parseObjects(data, baseUrl) {
+function parseObjects(data, baseUrl, load) {
   const list = Array.isArray(data) ? data : (data && data.objects) || [];
   const images = {};
   const objects = [];
@@ -280,10 +314,14 @@ function parseObjects(data, baseUrl) {
       console.warn('Zine: skipping map object', entry);
       continue;
     }
-    const src = new URL(entry.src, baseUrl).href;
+    const src = load ? entry.src : new URL(entry.src, baseUrl).href;
     if (!images[src]) {
-      images[src] = new Image();
-      images[src].src = src;
+      if (load) {
+        images[src] = load(src);
+      } else {
+        images[src] = new Image();
+        images[src].src = src;
+      }
     }
     const fp = entry.footprint;
     objects.push({

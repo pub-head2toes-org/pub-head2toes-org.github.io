@@ -110,6 +110,26 @@ describe('the zine host name', () => {
         }
     });
 
+    it('opens Zine admin on /admin, keeping the query (UPDATE_1)', async () => {
+        for (const [p, to] of [['/admin', ''], ['/admin/', ''], ['/admin?issue=spring', '?issue=spring']]) {
+            const res = await at('zine.example', p);
+            assert.strictEqual(res.status, 302, p);
+            assert.strictEqual(res.headers.location, `/fs/get/pwa/zine/admin.html${to}`, p);
+        }
+        const page = await at('zine.example', '/fs/get/pwa/zine/admin.html');
+        assert.strictEqual(page.status, 200);
+        assert.strictEqual(page.headers['content-security-policy'], undefined);
+    });
+
+    it('leaves /admin a row of the database anywhere else, and nothing else a shortcut', async () => {
+        assert.notStrictEqual((await at('eastblue.example', '/admin')).status, 302);
+        assert.notStrictEqual((await at('pals.example', '/admin')).status, 302);
+        for (const p of ['/constructor', '/__proto__', '/toString', '/administrator']) {
+            const res = await at('zine.example', p);
+            assert.notStrictEqual(res.status, 302, p);
+        }
+    });
+
     it('sandboxes every other page, however the path is spelled', async () => {
         for (const p of ['/fs/get/home.html', '/fs/get/pwa/pals/index.html', '/fs/get/pwa/zine/../pals/index.html', '/zine/mallory/page']) {
             assert.strictEqual((await at('zine.example', p)).headers['content-security-policy'], 'sandbox', p);

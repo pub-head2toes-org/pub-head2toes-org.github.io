@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#6b4423">
   <link rel="manifest" href="./manifest.json">
-  <link rel="stylesheet" href="./styles.css?v=1">
+  <link rel="stylesheet" href="./styles.css?v=2">
   <title>Zine</title>
 </head>
 <body class="view-lobby">
@@ -66,12 +66,14 @@
        a cache between here and the browser (Cloudflare keeps .js for 4 hours) can
        then never hand this page the files of another version. Bump them all with it. -->
   <!-- The Northern identity: who is signed in, and whether the cookie is live. -->
-  <script src="../../reg/sjcl.js?v=1"></script>
-  <script src="../../reg/cookies.js?v=1"></script>
-  <script src="../../reg/oo.js?v=1"></script>
-  <script src="../../reg/idcard.js?v=1"></script>
-  <script src="../../reg/session.js?v=1"></script>
+  <script src="../../reg/sjcl.js?v=2"></script>
+  <script src="../../reg/cookies.js?v=2"></script>
+  <script src="../../reg/oo.js?v=2"></script>
+  <script src="../../reg/idcard.js?v=2"></script>
+  <script src="../../reg/session.js?v=2"></script>
 
-  <script src="./zine.js?v=1"></script>
+  <!-- Issues saved in the Northern DB (admin.html sets them up). -->
+  <script src="./store.js?v=2"></script>
+  <script src="./zine.js?v=2"></script>
 </body>
 </html>

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6b4423">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="stylesheet" href="./styles.css?v=2">
+  <link rel="stylesheet" href="./admin.css?v=2">
+  <title>Zine | Admin</title>
+</head>
+<body class="admin">
+  <header class="admin-bar">
+    <h1>Zine admin</h1>
+    <div class="who">Signed in as <strong id="admin_user">-</strong></div>
+  </header>
+
+  <!-- First: which issue. Everything of it is kept in Northern under /zine/<issue>. -->
+  <section id="issue_view" class="panel">
+    <h2>Issue</h2>
+    <form id="issue_form" novalidate>
+      <label for="issue_input">Name: letters, digits, <code>-</code> and <code>_</code></label>
+      <div class="line">
+        <input type="text" id="issue_input" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="64" placeholder="spring-2027">
+        <button type="submit" id="issue_open_btn">Open</button>
+      </div>
+    </form>
+    <p class="msg error" id="issue_msg" role="alert" hidden></p>
+    <h3>Saved issues</h3>
+    <ul id="issue_list" class="chips"></ul>
+  </section>
+
+  <!-- Then: the issue's images, floor, objects and their JSON, with a preview. -->
+  <div id="editor_view" hidden>
+    <section class="panel toolbar">
+      <div class="toolbar-title">Issue <strong id="ed_issue">-</strong> <span id="ed_state" class="state"></span></div>
+      <div class="actions">
+        <button type="button" id="save_btn">Save</button>
+        <a id="open_link" class="button secondary" href="./index.html" target="_blank" rel="noopener">Open in Zine</a>
+        <button type="button" id="switch_btn" class="secondary">Other issue</button>
+      </div>
+      <p class="msg" id="ed_msg" role="status" hidden></p>
+      <ul class="problems" id="problem_list" hidden></ul>
+    </section>
+
+    <section class="panel" id="images_panel">
+      <h2>Images</h2>
+      <p class="hint">Kept in Northern as base64 text. The floor should be 5000 &times; 5000 px.</p>
+      <div class="actions">
+        <label class="button" for="upload_input">Upload images</label>
+        <input type="file" id="upload_input" accept="image/png,image/jpeg,image/gif,image/webp" multiple>
+        <button type="button" id="import_btn" class="secondary" hidden>Start from the bundled issue</button>
+      </div>
+      <ul id="image_list" class="images"></ul>
+    </section>
+
+    <section class="panel" id="map_panel">
+      <h2>Floor</h2>
+      <label for="map_select">Image to walk on (map.json)</label>
+      <select id="map_select"></select>
+      <p class="hint" id="map_info"></p>
+    </section>
+
+    <section class="panel" id="preview_panel">
+      <h2>Preview</h2>
+      <div class="actions preview-tools">
+        <button type="button" id="zoom_out_btn" class="secondary" aria-label="Zoom out">&minus;</button>
+        <span id="zoom_label">100%</span>
+        <button type="button" id="zoom_in_btn" class="secondary" aria-label="Zoom in">+</button>
+        <label class="check"><input type="checkbox" id="show_footprints" checked> Footprints</label>
+      </div>
+      <p class="hint" id="preview_hint">Tap an object to pick it, then tap the floor to move it there (or drag it with a mouse).</p>
+      <div id="preview_wrap"><canvas id="preview_canvas" width="600" height="600"></canvas></div>
+
+      <!-- The picked object -->
+      <form id="object_form" class="object-form" hidden novalidate>
+        <h3>Object <span id="obj_title"></span></h3>
+        <div class="grid">
+          <div><label for="obj_id">Id</label><input type="text" id="obj_id" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+          <div><label for="obj_src">Image</label><select id="obj_src"></select></div>
+          <div><label for="obj_type">Type</label>
+            <select id="obj_type">
+              <option value="obstacle">obstacle: walked around</option>
+              <option value="cover">cover: over everybody</option>
+              <option value="floor">floor: walked over</option>
+            </select>
+          </div>
+          <div><label for="obj_x">x (center)</label><input type="number" id="obj_x" inputmode="numeric" step="1"></div>
+          <div><label for="obj_y">y (base)</label><input type="number" id="obj_y" inputmode="numeric" step="1"></div>
+          <div><label for="obj_w">Width</label><input type="number" id="obj_w" inputmode="numeric" min="1" step="1" placeholder="image's"></div>
+          <div><label for="obj_h">Height</label><input type="number" id="obj_h" inputmode="numeric" min="1" step="1" placeholder="image's"></div>
+          <div class="fp"><label for="obj_fw">Footprint width</label><input type="number" id="obj_fw" inputmode="numeric" min="1" step="1" placeholder="full width"></div>
+          <div class="fp"><label for="obj_fh">Footprint depth</label><input type="number" id="obj_fh" inputmode="numeric" min="1" step="1" placeholder="bottom third"></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="obj_dup_btn" class="secondary">Duplicate</button>
+          <button type="button" id="obj_del_btn" class="danger">Remove</button>
+          <button type="button" id="obj_done_btn" class="secondary">Done</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel" id="objects_panel">
+      <h2>Objects <span id="object_count"></span></h2>
+      <div class="actions">
+        <label for="add_src" class="inline">Image</label>
+        <select id="add_src"></select>
+        <button type="button" id="add_object_btn">Add object</button>
+      </div>
+      <ul id="object_list" class="objects"></ul>
+    </section>
+
+    <section class="panel" id="json_panel">
+      <h2>JSON</h2>
+      <p class="hint">Edit by hand, then Apply. Save stores both in Northern.</p>
+      <label for="map_json">map.json</label>
+      <textarea id="map_json" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+      <label for="objects_json">objects.json</label>
+      <textarea id="objects_json" rows="14" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+      <div class="actions">
+        <button type="button" id="apply_json_btn" disabled>Apply JSON</button>
+        <button type="button" id="reset_json_btn" class="secondary" disabled>Undo edits</button>
+      </div>
+      <p class="msg error" id="json_msg" role="alert" hidden></p>
+    </section>
+  </div>
+
+  <!-- Every script and stylesheet carries ?v=<the version in sw.js's CACHE_NAME>:
+       Cloudflare keeps .js for 4 hours. Bump them all with it. -->
+  <script src="../../reg/sjcl.js?v=2"></script>
+  <script src="../../reg/cookies.js?v=2"></script>
+  <script src="../../reg/oo.js?v=2"></script>
+  <script src="../../reg/idcard.js?v=2"></script>
+  <script src="../../reg/session.js?v=2"></script>
+
+  <script src="./store.js?v=2"></script>
+  <script src="./admin.js?v=2"></script>
+</body>
+</html>

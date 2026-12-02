@@ -29,10 +29,18 @@ const sub = {};
 const APP_HOSTS = [
     { host: /^pals\./i, home: '/fs/get/pwa/pals/index.html', app: '/fs/get/pwa/pals/' },
     { host: /^inperson\./i, home: '/fs/get/pwa/inPerson/index.html', app: '/fs/get/pwa/inPerson/' },
-    { host: /^zine\./i, home: '/fs/get/pwa/zine/index.html', app: '/fs/get/pwa/zine/' }
+    // Zine UPDATE_1: zine.<site>/admin sets up an issue.
+    { host: /^zine\./i, home: '/fs/get/pwa/zine/index.html', app: '/fs/get/pwa/zine/',
+      paths: { '/admin': '/fs/get/pwa/zine/admin.html' } }
 ];
 const appHost = function (host) {
     return APP_HOSTS.find(entry => entry.host.test(host || '')) || null;
+};
+// A short address an app host answers with one of the app's pages (query kept).
+const appPath = function (entry, path, method) {
+    if (!entry || !entry.paths || method !== 'GET') return null;
+    const key = path.replace(/\/+$/, '');
+    return Object.hasOwn(entry.paths, key) ? entry.paths[key] : null;
 };
 const runsOnAppHost = function (entry, path) {
     const clean = posix.normalize(path);
@@ -142,6 +150,11 @@ export default class Server{
             const hostApp = appHost(req.headers.host);
             if (path==="/" && !q.search){
                 redirect(hostApp ? hostApp.home : '/fs/get/home.html', res);
+                return;
+            }
+            const shortcut = appPath(hostApp, path || '', req.method);
+            if (shortcut){
+                redirect(shortcut + (input.search || ''), res);
                 return;
             }
             if (hostApp){
