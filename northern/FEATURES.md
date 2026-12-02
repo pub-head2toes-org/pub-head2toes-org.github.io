@@ -23,7 +23,7 @@ Server code is ~800 lines across 8 modules:
 
 | # | Feature | Code | Tests |
 | --- | --- | --- | --- |
-| A1 | Entry point starts one node on port 9090 against `abcd.db` (two more are commented out) | `Cluster.js:4` | — |
+| A1 | Entry point starts one node on port 9090 against the live `abcd.db` one folder above the repo; on first boot that file is copied from the starter `abcd.db` in git, after that it is mounted as is (two more nodes are commented out) | `Cluster.js`, `SqliteDB.js` › `ensureDbFile` | `SqliteDB.test.js` › ensureDbFile |
 | A2 | Every node listens on plain HTTP *and* HTTPS (9443 by default), sharing one request handler and the `server.key`/`server.crt` pair | `Server.js:144-152` | `Server.test.js` › Server listeners |
 
 ## B. Request routing

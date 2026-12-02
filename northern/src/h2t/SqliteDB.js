@@ -1,8 +1,37 @@
 'use strict';
 
 import sqlite3 from 'sqlite3';
+import fs from 'node:fs';
 import path from 'node:path';
 const __dirname = import.meta.dirname;
+
+// Database paths are relative to this folder (src/h2t), like every path
+// handed to SqliteDB (UPDATE_11).
+// The starter database kept in git, at the root of the repo.
+export const SEED_DB_PATH = '../../../abcd.db';
+// The live database, one folder above the repo, so it stays out of git.
+export const DB_PATH = '../../../../abcd.db';
+
+/**
+ * Makes sure the live database file exists before it is mounted: an existing
+ * file is used as it is; a missing one starts as a copy of the seed. A missing
+ * seed throws, because sqlite3 would otherwise quietly create an empty
+ * database in its place.
+ * Returns 'mounted' or 'copied'.
+ */
+export function ensureDbFile (dbFilePath = DB_PATH, seedFilePath = SEED_DB_PATH){
+    const target = path.join(__dirname, dbFilePath);
+    if (fs.existsSync(target)){
+        console.log('db::mount ' + target);
+        return 'mounted';
+    }
+    const seed = path.join(__dirname, seedFilePath);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    // COPYFILE_EXCL: never overwrite a database that appeared in the meantime.
+    fs.copyFileSync(seed, target, fs.constants.COPYFILE_EXCL);
+    console.log('db::copied ' + seed + ' to ' + target);
+    return 'copied';
+}
 
 
 export default class SqliteDB {

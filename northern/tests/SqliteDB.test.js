@@ -4,7 +4,9 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import sqlite3 from 'sqlite3';
-import { freshDb, promisify1 } from './helpers/db.js';
+import { freshDb, promisify1, TMP_DIR } from './helpers/db.js';
+import path from 'node:path';
+import { ensureDbFile, DB_PATH, SEED_DB_PATH } from '../src/h2t/SqliteDB.js';
 
 let db;
 let dbFile;
@@ -415,5 +417,53 @@ describe('SqliteDB.increment', () => {
         assert.ok(results.every(r => r.status === 'OK'), JSON.stringify(results));
         const row = await get('/metrics/counter/racy', 'public', 'public');
         assert.ok(row.counter >= 1 && row.counter <= 3);
+    });
+});
+
+// UPDATE_11: the live database lives one folder above the repo and starts as
+// a copy of the starter abcd.db kept in git.
+describe('ensureDbFile', () => {
+    const dir = path.join(TMP_DIR, 'ensure');
+    const rel = name => `../../tests/.tmp/ensure/${name}`;
+
+    before(() => {
+        fs.rmSync(dir, { recursive: true, force: true });
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'seed.db'), 'starter');
+    });
+    after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+    it('points the live database one folder above the repo and the seed at the repo root', () => {
+        const srcH2t = path.join(import.meta.dirname, '..', 'src', 'h2t');
+        const repoRoot = path.resolve(import.meta.dirname, '..', '..');
+        assert.strictEqual(path.join(srcH2t, SEED_DB_PATH), path.join(repoRoot, 'abcd.db'));
+        assert.strictEqual(path.join(srcH2t, DB_PATH), path.join(repoRoot, '..', 'abcd.db'));
+    });
+
+    it('copies the seed when the live database is missing, creating its folder', () => {
+        assert.strictEqual(ensureDbFile(rel('live/abcd.db'), rel('seed.db')), 'copied');
+        assert.strictEqual(fs.readFileSync(path.join(dir, 'live', 'abcd.db'), 'utf8'), 'starter');
+    });
+
+    it('mounts an existing live database without touching it', () => {
+        fs.writeFileSync(path.join(dir, 'live', 'abcd.db'), 'live data');
+        assert.strictEqual(ensureDbFile(rel('live/abcd.db'), rel('seed.db')), 'mounted');
+        assert.strictEqual(fs.readFileSync(path.join(dir, 'live', 'abcd.db'), 'utf8'), 'live data');
+        assert.strictEqual(fs.readFileSync(path.join(dir, 'seed.db'), 'utf8'), 'starter');
+    });
+
+    it('throws rather than leave sqlite3 to create an empty database when the seed is missing', () => {
+        assert.throws(() => ensureDbFile(rel('other/abcd.db'), rel('no-seed.db')), { code: 'ENOENT' });
+        assert.strictEqual(fs.existsSync(path.join(dir, 'other', 'abcd.db')), false);
+    });
+
+    it('opens the copied file as a working database', async () => {
+        fs.copyFileSync(dbFile, path.join(dir, 'seed-real.db'));
+        assert.strictEqual(ensureDbFile(rel('real/abcd.db'), rel('seed-real.db')), 'copied');
+        const live = new sqlite3.Database(path.join(dir, 'real', 'abcd.db'));
+        const row = await new Promise((resolve, reject) =>
+            live.get("SELECT count(*) AS n FROM sqlite_master WHERE name = 'abcd'", (err, r) => err ? reject(err) : resolve(r)));
+        await new Promise(resolve => live.close(resolve));
+        assert.strictEqual(row.n, 1);
     });
 });

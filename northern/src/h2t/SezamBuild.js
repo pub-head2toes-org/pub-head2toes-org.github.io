@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sqlite3 from 'sqlite3';
-import SqliteDB from './SqliteDB.js';
+import SqliteDB, { ensureDbFile, DB_PATH, SEED_DB_PATH } from './SqliteDB.js';
 import SezamConfig from './SezamConfig.js';
 import { fold } from './SezamText.js';
 
@@ -264,7 +264,9 @@ if (process.argv[1] && process.argv[1].endsWith('SezamBuild.js')){
     let archivePath = archiveArg;
     let sidecarPath = sidecarArg;
     if (!archivePath){
-        const config = new SezamConfig(new SqliteDB('../../../abcd.db'));
+        // The same live database the server mounts (UPDATE_11).
+        ensureDbFile(DB_PATH, SEED_DB_PATH);
+        const config = new SezamConfig(new SqliteDB(DB_PATH));
         const resolved = await config.resolve();
         if (!resolved.available){
             console.error(`sezam: ${resolved.reason}`);
